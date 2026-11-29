@@ -6686,11 +6686,23 @@ async function handleHttpRequest(req, res) {
         return;
     }
 
+    // A few bytes that change whenever anything is saved. Browsers poll THIS
+    // every few seconds and only download the full state when it moves.
+    // Polling latest-state itself (6.4 MB, ~460 KB gzipped) every 4 seconds
+    // used ~410 MB an hour per open tab and exhausted the hosting bandwidth.
+    if (pathname === '/api/sync/version') {
+        const state = getAppStateFromStore();
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ success: true, version: state.__lastLocalWriteAt || 0 }));
+        return;
+    }
+
     if (pathname === '/api/sync/latest-state') {
         const state = getAppStateFromStore();
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({
             success: true,
+            version: state.__lastLocalWriteAt || 0,
             orders: state.orders || [],
             bills: state.bills || [],
             shops: state.shops || [],
