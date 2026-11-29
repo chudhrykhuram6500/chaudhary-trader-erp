@@ -15600,6 +15600,7 @@ function syncWithLocalServerStore() {
         .then(rawText => {
             const data = JSON.parse(rawText);
             if (!data.success) return;
+            if (data.version !== undefined) _lastSyncedServerVersion = data.version;
 
             // Zero-Flicker Change Detection: skip the (expensive, DOM-heavy) table
             // re-renders below when the server returned the exact same data as last
@@ -15945,7 +15946,31 @@ function checkPcServerSyncStatus() {
 
 // Ultra-fast non-blocking 4-second live order sync engine!
 syncWithLocalServerStore();
-setInterval(syncWithLocalServerStore, 4000);
+/* Cheap change check instead of a full download every 4 seconds.
+   The full state is 6.4 MB (about 460 KB compressed); fetching it 900 times
+   an hour per open tab burned through the hosting bandwidth. Now the poll asks
+   for a version number of a few bytes and downloads the state only when it
+   has changed. A tab in the background does not poll at all, and catches up
+   the moment it is looked at again. */
+var _lastSyncedServerVersion = null;   // var: set by syncWithLocalServerStore, which can run before this line
+
+function pollServerForChanges() {
+    if (document.hidden) return;
+    const origin = (window.location && String(window.location.origin).startsWith("http"))
+        ? window.location.origin : "https://chaudharytraders.online";
+    fetch(origin + "/api/sync/version", { cache: "no-store" })
+        .then(r => r.json())
+        .then(v => {
+            if (!v || !v.success) return syncWithLocalServerStore();
+            if (AppState.initialServerHydrated && v.version === _lastSyncedServerVersion) return;
+            syncWithLocalServerStore();
+        })
+        // Older server without the version endpoint: fall back to a full sync.
+        .catch(() => syncWithLocalServerStore());
+}
+
+setInterval(pollServerForChanges, 4000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) pollServerForChanges(); });
 
 
 function renderSalesmenSyncCards() {
